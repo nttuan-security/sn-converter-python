@@ -1,0 +1,68 @@
+name: Build SN Converter
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            artifact: SN-Converter-windows.exe
+            cmd: "python -m PyInstaller build.spec"
+            output: "dist/SN-Converter.exe"
+          - os: macos-latest
+            artifact: SN-Converter-macos.dmg
+            cmd: "python -m PyInstaller build.spec"
+            output: "dist/SN Converter.app"
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install deps
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pyinstaller
+
+      - name: Build
+        run: ${{ matrix.cmd }}
+
+      - name: Package macOS .dmg
+        if: matrix.os == 'macos-latest'
+        run: |
+          cd dist
+          mkdir -p dmg-root
+          cp -R "SN Converter.app" dmg-root/
+          ln -s /Applications dmg-root/Applications
+          hdiutil create -volname "SN Converter" -srcfolder dmg-root \
+            -ov -format UDZO "SN-Converter-1.0.0.dmg"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: |
+            dist/SN-Converter.exe
+            dist/SN-Converter-1.0.0.dmg
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: artifacts }
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/**/*
+          generate_release_notes: true
